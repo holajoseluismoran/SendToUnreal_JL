@@ -526,6 +526,15 @@ def export(**keywords):
 
         return mat_world_obj, mat_world_bones
 
+    # Unreal Engine uses centimeters while Blender's default scene uses meters.
+    # For standalone static meshes, bake the unit conversion into the FBX.
+    # Armature exports retain their existing specialized scaling path.
+    if (
+        not any(obj.type == 'ARMATURE' for obj in bpy.context.selected_objects)
+        and not bpy.context.scene.send2ue.use_object_origin
+    ):
+        keywords['global_scale'] = keywords.get('global_scale', 1.0) * SCALE_FACTOR
+
     keywords["global_matrix"] = (
         axis_conversion(
             to_forward=keywords['axis_forward'],
