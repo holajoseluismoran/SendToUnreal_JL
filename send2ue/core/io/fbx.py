@@ -533,7 +533,10 @@ def export(**keywords):
         not any(obj.type == 'ARMATURE' for obj in bpy.context.selected_objects)
         and not bpy.context.scene.send2ue.use_object_origin
     ):
-        keywords['global_scale'] = keywords.get('global_scale', 1.0) * SCALE_FACTOR
+        scene_scale = bpy.context.scene.unit_settings.scale_length or 1.0
+        keywords['global_scale'] = (
+            keywords.get('global_scale', 1.0) * SCALE_FACTOR * scene_scale
+        )
 
     keywords["global_matrix"] = (
         axis_conversion(
