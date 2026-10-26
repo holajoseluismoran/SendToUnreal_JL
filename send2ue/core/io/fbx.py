@@ -2,7 +2,7 @@ import os
 import bpy
 from ..utilities import report_error
 from mathutils import Vector
-from importlib.machinery import SourceFileLoader
+import importlib
 
 SCALE_FACTOR = 100
 
@@ -16,15 +16,9 @@ def export(**keywords):
     The functions below have been tweaked from their originals here:
     https://github.com/blender/blender-addons/blob/master/io_scene_fbx/export_fbx_bin.py
     """
-    import addon_utils
-    addons = {os.path.basename(os.path.dirname(module.__file__)): module.__file__ for module in addon_utils.modules()}
-    addon_folder_path = os.path.dirname(addons.get('io_scene_fbx'))
-
-    # this load the io_scene_fbx module from the blender FBX addon
-    try:
-        SourceFileLoader('io_scene_fbx', os.path.join(addon_folder_path, '__init__.py')).load_module()
-    except RuntimeError as error:
-        print(error)
+    # Blender 5.2 ships the FBX exporter as an importable package.
+    # Loading its __init__.py a second time can corrupt addon unregister state.
+    importlib.import_module('io_scene_fbx.export_fbx_bin')
 
     import io_scene_fbx.export_fbx_bin as export_fbx_bin
     from io_scene_fbx.export_fbx_bin import (
@@ -545,23 +539,22 @@ def export(**keywords):
     original_fbx_data_object_elements = export_fbx_bin.fbx_data_object_elements
     original_fbx_data_bindpose_element = export_fbx_bin.fbx_data_bindpose_element
 
-    # here is where we patch in our tweaked functions
-    export_fbx_bin.fbx_animations_do = fbx_animations_do
-    export_fbx_bin.fbx_data_armature_elements = fbx_data_armature_elements
-    export_fbx_bin.fbx_data_object_elements = fbx_data_object_elements
-    export_fbx_bin.fbx_data_bindpose_element = fbx_data_bindpose_element
+    # Temporarily patch the FBX writer and always restore its functions.
+    # Restoration must also happen if FBX export raises an exception.
+    try:
+        export_fbx_bin.fbx_animations_do = fbx_animations_do
+        export_fbx_bin.fbx_data_armature_elements = fbx_data_armature_elements
+        export_fbx_bin.fbx_data_object_elements = fbx_data_object_elements
+        export_fbx_bin.fbx_data_bindpose_element = fbx_data_bindpose_element
 
-    # patch in a report method on self to fake the fbx export operator class
-    self = type(
-        'Send2UeExportFBX',
-        (object,),
-        {'report': report_error}
-    )
-    export_fbx_bin.save(self, bpy.context, **keywords)
-
-    # now re-patch back the export bin module so that the existing fbx addon still has its original code
-    # https://github.com/EpicGamesExt/BlenderTools/issues/598
-    export_fbx_bin.fbx_animations_do = original_fbx_animations_do
-    export_fbx_bin.fbx_data_armature_elements = original_fbx_data_armature_elements
-    export_fbx_bin.fbx_data_object_elements = original_fbx_data_object_elements
-    export_fbx_bin.fbx_data_bindpose_element = original_fbx_data_bindpose_element
+        self = type(
+            'Send2UeExportFBX',
+            (object,),
+            {'report': report_error}
+        )
+        return export_fbx_bin.save(self, bpy.context, **keywords)
+    finally:
+        export_fbx_bin.fbx_animations_do = original_fbx_animations_do
+        export_fbx_bin.fbx_data_armature_elements = original_fbx_data_armature_elements
+        export_fbx_bin.fbx_data_object_elements = original_fbx_data_object_elements
+        export_fbx_bin.fbx_data_bindpose_element = original_fbx_data_bindpose_element
