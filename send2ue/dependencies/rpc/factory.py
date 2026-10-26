@@ -1,3 +1,4 @@
+import ast
 import os
 import re
 import sys
@@ -27,23 +28,6 @@ class RPCFactory:
         self.file_path = None
         self.remap_pairs = remap_pairs
         self.default_imports = default_imports or []
-
-    @staticmethod
-    def _get_docstring(code, function_name):
-        """
-        Gets the docstring value from the functions code.
-
-        :param list code: A list of code lines.
-        :param str function_name: The name of the function.
-        :returns: The docstring text.
-        :rtype: str
-        """
-        # run the function code
-        exec('\n'.join(code))
-        # get the function from the locals
-        function_instance = locals().copy().get(function_name)
-        # get the doc strings from the function
-        return function_instance.__doc__
 
     @staticmethod
     def _save_execution_history(code, function, args):
@@ -145,17 +129,24 @@ class RPCFactory:
         code = textwrap.dedent(inspect.getsource(function)).split('\n')
         code = [line for line in code if not line.startswith(('@', '#'))]
 
-        # get the docstring from the code
-        doc_string = self._get_docstring(code, function.__name__)
+        # Remove only the syntactic docstring, using its source line span.
+        # Python 3.13 normalizes __doc__ differently from the source literal.
+        # Replacing __doc__ text can therefore corrupt valid remote code.
+        parsed = ast.parse('\n'.join(code))
+        definition = parsed.body[0]
+        if (
+            isinstance(definition, (ast.FunctionDef, ast.AsyncFunctionDef))
+            and definition.body
+            and isinstance(definition.body[0], ast.Expr)
+            and isinstance(definition.body[0].value, ast.Constant)
+            and isinstance(definition.body[0].value.value, str)
+        ):
+            docstring_node = definition.body[0]
+            del code[docstring_node.lineno - 1:docstring_node.end_lineno]
 
-        # get import code and insert them inside the function
+        # Insert imports after the function signature, as before.
         import_code = self._get_callstack_references(code, function)
         code.insert(1, import_code)
-
-        # remove the doc string
-        if doc_string:
-            code = '\n'.join(code).replace(doc_string, '')
-            code = [line for line in code.split('\n') if not all([char == '"' or char == "'" for char in line.strip()])]
 
         return code
 
